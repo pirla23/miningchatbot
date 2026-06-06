@@ -1,0 +1,186 @@
+@import "tailwindcss";
+
+@theme {
+  --color-gold-mining: #ca8a04;
+  --color-gold-accent: #eab308;
+  --color-cyber-cyan: #06b6d4;
+  --color-lava-red: #ea580c;
+  --color-emerald-mineral: #10b981;
+}
+
+:root {
+  /* Default: Cyber Mineral Theme (Sleek dark gold operations) */
+  --bg-primary: #07080a;
+  --bg-secondary: #0f1115;
+  --bg-tertiary: #171a21;
+  
+  --border-color: rgba(255, 255, 255, 0.06);
+  --border-active: #ca8a04;
+  
+  --text-active: #f8fafc;
+  --text-muted: #94a3b8;
+  --text-highlight: #ca8a04;
+  --text-dim: #475569;
+  
+  --glow-color: rgba(202, 138, 4, 0.03);
+  --sidebar-w: 280px;
+}
+
+/* Deep Mine Theme Override (Premium Steel-Blue Slate) */
+.theme-deep-dark {
+  --bg-primary: #040508;
+  --bg-secondary: #0a0d14;
+  --bg-tertiary: #111622;
+  
+  --border-color: rgba(255, 255, 255, 0.05);
+  --border-active: #3b82f6;
+  
+  --text-active: #f1f5f9;
+  --text-muted: #94a3b8;
+  --text-highlight: #3b82f6;
+  --text-dim: #334155;
+  
+  --glow-color: rgba(59, 130, 246, 0.03);
+}
+
+/* Industrial Graphite Theme Override (Sleek Chrome & Minimal Carbon Dark) */
+.theme-industrial-light {
+  --bg-primary: #090a0b;
+  --bg-secondary: #111214;
+  --bg-tertiary: #1a1c1e;
+  
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-active: #f1f5f9;
+  
+  --text-active: #f8fafc;
+  --text-muted: #cbd5e1;
+  --text-highlight: #f1f5f9;
+  --text-dim: #4b5563;
+  
+  --glow-color: rgba(255, 255, 255, 0.02);
+}
+
+/* Lava Core Theme Override (Molten embers & volcanic coal) */
+.theme-lava-red {
+  --bg-primary: #060101;
+  --bg-secondary: #0f0404;
+  --bg-tertiary: #190909;
+  
+  --border-color: rgba(239, 68, 68, 0.08);
+  --border-active: #ea580c;
+  
+  --text-active: #fef2f2;
+  --text-muted: #fca5a5;
+  --text-highlight: #ea580c;
+  --text-dim: #7f1d1d;
+  
+  --glow-color: rgba(239, 68, 68, 0.04);
+}
+
+/* Emerald Ore Theme Override (Luminous geological malachite) */
+.theme-emerald-green {
+  --bg-primary: #020603;
+  --bg-secondary: #07100b;
+  --bg-tertiary: #0e1d14;
+  
+  --border-color: rgba(16, 185, 129, 0.08);
+  --border-active: #10b981;
+  
+  --text-active: #f0fdf4;
+  --text-muted: #a7f3d0;
+  --text-highlight: #10b981;
+  --text-dim: #064e3b;
+  
+  --glow-color: rgba(16, 185, 129, 0.04);
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-active);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+  transition: background-color 0.4s cubic-bezier(0.16, 1, 0.3, 1), color 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle underlying holographic grid styling */
+.cyber-grid {
+  background-image: 
+    linear-gradient(rgba(255, 255, 255, 0.008) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.008) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* Deep sweeping laser guidelines scan */
+@keyframes scanning {
+  0% { transform: translateY(-100%); }
+  50% { transform: translateY(100%); }
+  100% { transform: translateY(-100%); }
+}
+
+.scan-line {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.05), var(--border-active), rgba(255,255,255,0.05), transparent);
+  position: absolute;
+  width: 100%;
+  animation: scanning 12s linear infinite;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+/* System breathing status loops */
+@keyframes breathing {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.85; }
+}
+
+.alert-breath {
+  animation: breathing 3s ease-in-out infinite;
+}
+
+/* High contrast micro-scroller elements */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  transition: background 0.25s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-active);
+}
+
+/* Premium micro-grow indicator definitions */
+.glow-text {
+  text-shadow: 0 0 10px rgba(255, 255, 255, 0.1), 0 0 2px var(--border-active);
+}
+
+/* Custom premium hover/focus borders */
+.interactive-card {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.interactive-card:hover {
+  border-color: rgba(255, 255, 255, 0.15);
+  background-color: rgba(255, 255, 255, 0.015);
+  box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.4);
+}
+
+/* Custom error boundary screen fallback wrapper */
+.error-vlayer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  background: #020203;
+  color: #f87171;
+  font-family: monospace;
+}

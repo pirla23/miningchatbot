@@ -1,0 +1,6 @@
+{
+  "name": "Zerelion Mining AI Command Center",
+  "description": "An immersive enterprise AI mining assistant and compliance database providing real-time operations telemetry, regulatory auditing, and Llama intelligence.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
