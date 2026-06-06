@@ -113,7 +113,7 @@ export function TelemetryHUD() {
             <Activity className="w-3.5 h-3.5 text-emerald-500" />
           </div>
           <div className="mt-1">
-            <span className="text-sm font-bold text-active truncate block">{data.seismicAlertLevel.split(" ")[0]}</span>
+            <span className="text-sm font-bold text-active truncate block">{(data.seismicAlertLevel || "").split(" ")[0]}</span>
             <span className="ml-1 text-[8px] text-emerald-400">STABLE CORE</span>
           </div>
         </div>

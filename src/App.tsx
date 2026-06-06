@@ -130,6 +130,9 @@ export default function App() {
 
   // STATE MANAGEMENT
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  // Telemetry data state for dashboard
+  const [telemetry, setTelemetry] = useState<any>(null);
+
   const [activeSessionId, setActiveSessionId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
@@ -507,23 +510,20 @@ export default function App() {
     }
   };
 
-  const fetchUploadedDocuments = async () => {
-    try {
-      const res = await fetch("/api/documents");
-      const payload = await res.json();
-      if (payload.success && Array.isArray(payload.documents)) {
-        setUploadedDocs(
-          payload.documents.map((doc: any) => ({
-            id: doc.id || doc.uploaded_at || `${doc.name}-${Date.now()}`,
-            name: doc.name || "Secure Document",
-            size: doc.size || doc.fileSize || "saved"
-          }))
-        );
-      }
-    } catch (err) {
-      console.warn("Unable to load secure vault documents.", err);
-    }
-  };
+  // Fetch telemetry data for dashboard
+  useEffect(() => {
+    fetch("/api/dashboard-telemetry")
+      .then((res) => {
+        if (!res.ok) throw new Error("Telemetry fetch error");
+        return res.json();
+      })
+      .then((payload) => {
+        setTelemetry(payload);
+      })
+      .catch((err) => {
+        console.warn("Failed to load telemetry, using fallback", err);
+      });
+  }, []);
 
   // Scroll to bottom of message list dynamically
   useEffect(() => {
@@ -1548,8 +1548,6 @@ export default function App() {
       const decoder = new TextDecoder("utf-8");
       let done = false;
       let fullAssistantText = "";
-      let spokeText = ""; // Track what we've already sent to TTS
-      let hasStartedSpeaking = false;
 
       while (!done) {
         // Check if audio session was disconnected - abort streaming and stop audio
@@ -1574,111 +1572,54 @@ export default function App() {
               const parsed = JSON.parse(cleanLine);
               if (parsed.text) {
                 fullAssistantText += parsed.text;
-                console.log('[Voice Session] Received text chunk:', parsed.text);
                 setAudioAIResponse(fullAssistantText);
 
-                // Update the specifically spawned assistant message in real-time
+                // Update the assistant message in real-time (text display)
                 updateSessions((prev) =>
                   prev.map((s) => {
                     if (s.id === resolvedSessionId) {
-                      const updatedMessages = s.messages.map(m =>
-                        m.id === assistantMsgId ? { ...m, text: fullAssistantText } : m
-                      );
-                      return { ...s, messages: updatedMessages };
+                      return {
+                        ...s,
+                        messages: s.messages.map(m =>
+                          m.id === assistantMsgId ? { ...m, text: fullAssistantText } : m
+                        )
+                      };
                     }
                     return s;
                   })
                 );
-
-                // INCREMENTAL SPEECH: Detect sentence boundaries for zero-latency audio
-                // We speak when we see a period, question mark, or exclamation followed by space/newline,
-                // or if we have accumulated a decent length of text.
-                const remainingToSpeak = fullAssistantText.substring(spokeText.length);
-                const sentenceEndMatch = remainingToSpeak.match(/[.!?](\s+|$)/);
-
-                if (sentenceEndMatch) {
-                  const endIdx = sentenceEndMatch.index! + 1;
-                  const textToSpeak = remainingToSpeak.substring(0, endIdx).trim();
-
-                  if (textToSpeak.length > 0) {
-                    if (!hasStartedSpeaking) {
-                      console.log('[Voice Session] Starting audio playback (sentence end)');
-                      setAudioSessionState("speaking");
-                      hasStartedSpeaking = true;
-                    }
-
-                    // Use a special queuing speak if available or handle natively
-                    if (showAudioSessionRef.current) {
-                      console.log('[Voice Session] Speaking sentence:', textToSpeak);
-                      AppSpeech.speak(textToSpeak, voiceLanguage.code);
-                    }
-                    spokeText += remainingToSpeak.substring(0, endIdx);
-                  }
-                } else if (remainingToSpeak.length > 80) {
-                  // If we have accumulated more than 80 chars without punctuation, speak it anyway
-                  const textToSpeak = remainingToSpeak.trim();
-                  if (textToSpeak.length > 0) {
-                    if (!hasStartedSpeaking) {
-                      console.log('[Voice Session] Starting audio playback (accumulated text)');
-                      setAudioSessionState("speaking");
-                      hasStartedSpeaking = true;
-                    }
-                    if (showAudioSessionRef.current) {
-                      console.log('[Voice Session] Speaking accumulated text:', textToSpeak);
-                      AppSpeech.speak(textToSpeak, voiceLanguage.code);
-                    }
-                    spokeText += remainingToSpeak;
-                  }
-                }
               }
             } catch (e) { }
           }
         }
       }
 
-      // Final flush for any remaining text that didn't end with a punctuation mark
-      const finalRemaining = fullAssistantText.substring(spokeText.length).trim();
-      console.log('[Voice Session] Final flush - remaining text:', finalRemaining, 'already spoken:', spokeText);
+      // Speak the full response ONCE after streaming is complete
+      if (fullAssistantText.length > 0 && showAudioSessionRef.current) {
+        console.log('[Voice Session] Stream complete, speaking full response...');
+        setAudioSessionState("speaking");
 
-      if (finalRemaining.length > 0) {
-        if (!hasStartedSpeaking) {
-          console.log('[Voice Session] Starting audio for final text');
-          setAudioSessionState("speaking");
-        }
-        if (showAudioSessionRef.current) {
-          console.log('[Voice Session] Speaking final text:', finalRemaining);
-          AppSpeech.speak(finalRemaining, voiceLanguage.code, () => {
-            if (showAudioSessionRef.current) {
+        AppSpeech.speak(fullAssistantText, voiceLanguage.code, () => {
+          // onEnd: restart listening after speech finishes
+          console.log('[Voice Session] Speech finished, restarting listening');
+          if (showAudioSessionRef.current) {
+            setTimeout(() => {
               setAudioTranscript("");
               setAudioAIResponse("");
               startAudioSessionListening();
-            }
-          });
-        }
-      } else if (fullAssistantText.length > 0) {
-        // Text was generated but fully spoken - restart listening
-        console.log('[Voice Session] Text fully spoken, restarting listening');
-        if (showAudioSessionRef.current) {
-          setTimeout(() => {
-            setAudioTranscript("");
-            setAudioAIResponse("");
-            startAudioSessionListening();
-          }, 500);
-        }
-      } else {
-        // No text received at all - log error and restart
+            }, 400);
+          }
+        }, true); // cancelExisting = true
+      } else if (showAudioSessionRef.current) {
+        // No text received — restart listening anyway
         console.warn('[Voice Session] No text response received from AI');
         addLog(`VOICE_WARN: No AI response text received`);
-        if (showAudioSessionRef.current) {
-          setTimeout(() => {
-            setAudioTranscript("");
-            setAudioAIResponse("");
-            startAudioSessionListening();
-          }, 500);
-        }
+        setTimeout(() => {
+          setAudioTranscript("");
+          setAudioAIResponse("");
+          startAudioSessionListening();
+        }, 500);
       }
-
-      // DO NOT re-fetch sessions - messages are already in React state
 
     } catch (e: any) {
       // Log the REAL error so it's visible in the browser console / terminal
@@ -2295,7 +2236,7 @@ export default function App() {
 
                 {/* Branding details */}
                 <div className="text-center space-y-1">
-                  <span className="text-sm font-bold text-active truncate block">{(data.seismicAlertLevel || "").split(" ")[0]}</span>
+                  <span className="text-sm font-bold text-active block truncate">{(telemetry?.seismicAlertLevel || "").split(' ')[0]}</span>
                   <h2 className="text-md font-bold text-active uppercase tracking-widest glow-text">
                     ZERELION UNDERGROUND COMMAND CENTER
                   </h2>
@@ -2356,7 +2297,7 @@ export default function App() {
                   const isUser = msg.role === "user";
                   const isStreamingPlaceholder = msg.id === activeStreamMsgIdRef.current || msg.id === "msg-a-stream";
                   const translatedEntry = translatedTexts[msg.id];
-                  const displayedText = msg.translatedText || translatedEntry?.text || msg.text;
+                  const displayedText = msg.translatedText || translatedEntry?.text || msg.text || "";
 
                   // Skip rendering if it's an empty streaming placeholder but typewriter has no text yet
                   if (isStreamingPlaceholder && !msg.text) {

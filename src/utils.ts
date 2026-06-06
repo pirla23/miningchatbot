@@ -3,8 +3,8 @@
  * structures (tables, lists, headers, code, inline code, bold highlights)
  * securely and with exquisite cyber-styled glowing HTML elements.
  */
-export function formatMarkdown(text: string): string {
-  if (!text) return "";
+export function formatMarkdown(text: string | undefined | null): string {
+  if (!text || typeof text !== "string") return "";
 
   // Standard safe escaping to prevent XSS
   let html = text
@@ -107,148 +107,231 @@ export function formatMarkdown(text: string): string {
 
 /**
  * Text-to-Speech synthesized player using native Web Speech APIs.
+ * Supports queued sentence-by-sentence playback for audio sessions.
  */
 
 // Add type declaration for window
 declare global {
   interface Window {
     _voicesLogged?: boolean;
+    _voicesReady?: boolean;
   }
 }
 
 class SpeechSynthesizer {
-  private currentUtterance: SpeechSynthesisUtterance | null = null;
+  private queue: { text: string; lang: string; onEnd?: () => void }[] = [];
+  private isSpeaking: boolean = false;
+  private voicesReady: boolean = false;
+  private voiceReadyCallbacks: (() => void)[] = [];
 
-  public speak(text: string, langCode?: string, onEnd?: () => void, cancelExisting: boolean = false) {
-    if (cancelExisting) {
-      this.stop();
+  constructor() {
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      // Voices load asynchronously — preload them immediately
+      const tryLoadVoices = () => {
+        const v = window.speechSynthesis.getVoices();
+        if (v.length > 0) {
+          this.voicesReady = true;
+          this.voiceReadyCallbacks.forEach(cb => cb());
+          this.voiceReadyCallbacks = [];
+        }
+      };
+      window.speechSynthesis.onvoiceschanged = tryLoadVoices;
+      tryLoadVoices(); // try immediately in case already loaded
     }
-    
-    if (typeof window === "undefined" || !window.speechSynthesis) return;
+  }
 
-    // Filter out code segments, tags or bracket telemetry so vocal playback remains human clean
-    const speechCleanText = text
-      .replace(/<[^>]*>/g, "") // remove HTML tags
-      .replace(/```[\s\S]*?```/g, "") // remove code brackets block
-      .replace(/\[.*?\]/g, "") // remove bracket references
-      .replace(/\|/g, " ") // clean table lines
-      .replace(/\*/g, " ") // explicitly strip asterisks so it never speaks "asterisks"
-      .replace(/[_#`~+\-\\]/g, " ") // remove markdown/formatting tags so it doesn't speak hashes or slashes
-      .replace(/\s+/g, " ") // compress spacing
-      .trim();
+  private waitForVoices(): Promise<void> {
+    if (this.voicesReady) return Promise.resolve();
+    return new Promise(resolve => {
+      this.voiceReadyCallbacks.push(resolve);
+      // Safety fallback — proceed after 2s even if voices never fire
+      setTimeout(resolve, 2000);
+    });
+  }
 
-    if (!speechCleanText) {
-      console.log('[TTS] Cleaned text is empty, skipping speech synthesis');
-      if (onEnd) onEnd();
-      return;
-    }
-
-    console.log('[TTS] Speaking text:', speechCleanText.substring(0, 100) + '...');
-
-    const utterance = new SpeechSynthesisUtterance(speechCleanText);
-    const requestedLang = langCode || "en-US";
-    utterance.lang = requestedLang;
-    
-    // Choose appropriate voice based on selected language
+  private selectVoice(langCode: string): SpeechSynthesisVoice | null {
     const voices = window.speechSynthesis.getVoices();
-    let desiredVoice = null;
-    
-    const targetLang = requestedLang.toLowerCase();
+    if (!voices || voices.length === 0) return null;
+
+    const targetLang = langCode.toLowerCase();
     const prefix = targetLang.split("-")[0];
 
-    // Log available voices for debugging (only first time)
     if (!window._voicesLogged) {
       console.log('[TTS] Available voices:', voices.map(v => `${v.name} (${v.lang})`).join(', '));
       window._voicesLogged = true;
     }
 
-    const findVoice = (langStr: string, requireFemale: boolean, requireMale: boolean = false) => {
+    const findVoice = (langStr: string, female: boolean, male: boolean = false) => {
       const lang = langStr.toLowerCase();
       return voices.find(v => {
         const vLang = v.lang.toLowerCase();
         const vName = v.name.toLowerCase();
         const langMatch = vLang.startsWith(lang) || vLang === lang;
-        
         if (!langMatch) return false;
-        if (requireFemale) return vName.includes("female") || vName.includes("woman");
-        if (requireMale) return vName.includes("male") || vName.includes("man");
+        if (female) return vName.includes("female") || vName.includes("woman") || vName.includes("zira") || vName.includes("hazel") || vName.includes("aria");
+        if (male) return vName.includes("male") || vName.includes("man") || vName.includes("david") || vName.includes("george");
         return true;
-      });
+      }) || null;
     };
 
-    // 1. Try exact match for target language (Prefer Female, then Male, then Any)
-    desiredVoice = findVoice(targetLang, true, false) || 
-                   findVoice(targetLang, false, true) || 
-                   findVoice(targetLang, false, false);
+    // 1. Exact language + gender preference
+    let voice = findVoice(targetLang, true) || findVoice(targetLang, false, true) || findVoice(targetLang, false);
 
-    // 2. Try language prefix (e.g., "ta" for "ta-IN")
-    if (!desiredVoice && prefix !== targetLang) {
-      desiredVoice = findVoice(prefix, true, false) || 
-                     findVoice(prefix, false, true) || 
-                     findVoice(prefix, false, false);
+    // 2. Language prefix (e.g., "ta" for "ta-IN")
+    if (!voice && prefix !== targetLang) {
+      voice = findVoice(prefix, true) || findVoice(prefix, false, true) || findVoice(prefix, false);
     }
 
-    // 3. Specific Fallback Logic for Indian languages
-    if (!desiredVoice) {
-      if (["ta", "te", "kn", "mr", "bn", "ml", "gu", "pa"].includes(prefix)) {
-        // Try Hindi first for other Indian languages
-        desiredVoice = findVoice("hi-in", true, false) || findVoice("hi-in", false, false);
-        
-        // Then try Indian English
-        if (!desiredVoice) {
-          desiredVoice = findVoice("en-in", true, false) || findVoice("en-in", false, false);
-        }
+    // 3. Indian language fallback chain
+    if (!voice && ["ta", "te", "kn", "mr", "bn", "ml", "gu", "pa"].includes(prefix)) {
+      voice = findVoice("hi-in", true) || findVoice("hi-in", false) ||
+              findVoice("en-in", true) || findVoice("en-in", false);
+    }
+
+    // 4. Language family match
+    if (!voice) {
+      voice = voices.find(v => v.lang.toLowerCase().startsWith(prefix)) || null;
+    }
+
+    // 5. English fallback
+    if (!voice) {
+      voice = findVoice("en-gb", true) || findVoice("en-us", true) ||
+              findVoice("en", false) || voices[0] || null;
+    }
+
+    return voice;
+  }
+
+  // Split text into safe chunks (≤200 chars) at sentence boundaries
+  private splitIntoChunks(text: string): string[] {
+    const MAX = 200;
+    if (text.length <= MAX) return [text];
+
+    const chunks: string[] = [];
+    // Split on sentence-ending punctuation first
+    const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
+
+    let current = "";
+    for (const sentence of sentences) {
+      if ((current + sentence).length > MAX && current.length > 0) {
+        chunks.push(current.trim());
+        current = sentence;
+      } else {
+        current += sentence;
       }
     }
+    if (current.trim()) chunks.push(current.trim());
+    return chunks;
+  }
 
-    // 4. Ultimate Fallback - Use any voice that matches the language family
-    if (!desiredVoice) {
-      desiredVoice = voices.find(v => v.lang.toLowerCase().startsWith(prefix));
+  private speakChunks(chunks: string[], voice: SpeechSynthesisVoice | null, lang: string, onEnd?: () => void, retryWithEnglish: boolean = true) {
+    if (chunks.length === 0) {
+      if (onEnd) onEnd();
+      this.isSpeaking = false;
+      this.playNext();
+      return;
     }
 
-    // 5. Last resort - Use default English or first available
-    if (!desiredVoice) {
-      desiredVoice = findVoice("en-us", true, false) || 
-                     findVoice("en", false, false) || 
-                     voices[0];
-    }
+    const chunk = chunks[0];
+    const remaining = chunks.slice(1);
 
-    if (desiredVoice) {
-      utterance.voice = desiredVoice;
-      utterance.lang = desiredVoice.lang;
+    const utterance = new SpeechSynthesisUtterance(chunk);
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
     } else {
-      utterance.lang = requestedLang;
+      utterance.lang = lang;
     }
-
-    console.log(`[TTS]\nRequested: ${requestedLang}\nVoice: ${desiredVoice ? desiredVoice.name : "System Default"}\nVoice Lang: ${desiredVoice ? desiredVoice.lang : "default"}\nStatus: Speaking`);
-    
     utterance.rate = 1.0;
     utterance.pitch = 1.0;
-
-    utterance.onstart = () => {
-      console.log('[TTS] Speech synthesis started');
-    };
+    utterance.volume = 1.0;
 
     utterance.onend = () => {
-      console.log('[TTS] Speech synthesis completed');
-      if (onEnd) onEnd();
+      this.speakChunks(remaining, voice, lang, onEnd, retryWithEnglish);
     };
 
     utterance.onerror = (e) => {
-      console.error('[TTS] Speech synthesis error:', e);
-      if (onEnd) onEnd();
+      if (e.error === 'interrupted' || e.error === 'canceled') {
+        // Normal stop — do not retry
+        this.isSpeaking = false;
+        if (onEnd) onEnd();
+        return;
+      }
+      console.warn(`[TTS] Error on chunk (${lang}): ${e.error}`);
+
+      // synthesis-failed on non-English voice — retry entire response in English
+      if (retryWithEnglish && lang !== 'en-US' && lang !== 'en-GB') {
+        console.log('[TTS] Retrying with English fallback voice...');
+        const englishVoice = this.selectVoice('en-US');
+        // Speak all remaining chunks (including current) in English
+        this.speakChunks([chunk, ...remaining], englishVoice, 'en-US', onEnd, false);
+      } else {
+        // Already English or retry disabled — skip and continue
+        this.speakChunks(remaining, voice, lang, onEnd, retryWithEnglish);
+      }
     };
 
-    this.currentUtterance = utterance;
-    console.log('[TTS] Calling window.speechSynthesis.speak()');
     window.speechSynthesis.speak(utterance);
-    console.log('[TTS] Speech synthesis queued successfully');
+  }
+
+  private playNext() {
+    if (this.isSpeaking || this.queue.length === 0) return;
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+
+    const item = this.queue.shift()!;
+    this.isSpeaking = true;
+
+    const cleanText = item.text
+      .replace(/<[^>]*>/g, "")
+      .replace(/```[\s\S]*?```/g, "")
+      .replace(/\[.*?\]/g, "")
+      .replace(/\|/g, " ")
+      .replace(/\*/g, " ")
+      .replace(/[_#`~+\-\\]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (!cleanText) {
+      this.isSpeaking = false;
+      if (item.onEnd) item.onEnd();
+      this.playNext();
+      return;
+    }
+
+    const voice = this.selectVoice(item.lang);
+    console.log('[TTS] Speaking:', cleanText.substring(0, 80) + (cleanText.length > 80 ? '...' : ''));
+    if (voice) console.log(`[TTS] Voice: ${voice.name} (${voice.lang})`);
+
+    // Split into safe chunks to avoid synthesis-failed on long text
+    const chunks = this.splitIntoChunks(cleanText);
+    this.speakChunks(chunks, voice, item.lang, item.onEnd, true);
+  }
+
+  public async speak(text: string, langCode?: string, onEnd?: () => void, cancelExisting: boolean = false) {
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+
+    if (cancelExisting) {
+      this.stop();
+    }
+
+    const lang = langCode || "en-US";
+    // Wait for voices to be ready before queuing
+    await this.waitForVoices();
+
+    this.queue.push({ text, lang, onEnd });
+    this.playNext();
   }
 
   public stop() {
     if (typeof window !== "undefined" && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
+    this.queue = [];
+    this.isSpeaking = false;
+  }
+
+  public get speaking(): boolean {
+    return this.isSpeaking;
   }
 }
 
