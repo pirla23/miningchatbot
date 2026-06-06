@@ -23,7 +23,8 @@ function getHfClient(): HfInference {
 
 // Initialize express app
 const app = express();
-const PORT = 3001;
+// Render injects PORT env variable; fall back to 3001 for local dev
+const PORT = parseInt(process.env.PORT || "3001", 10);
 
 // Enable JSON body parsing with high limit for image uploads/base64 compliance docs
 app.use(express.json({ limit: "50mb" }));
