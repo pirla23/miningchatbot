@@ -962,7 +962,7 @@ export default function App() {
         const chunkValue = decoder.decode(value);
 
         // Chunks are formatted as: data: {"text": "..."}\n\n
-        const lines = chunkValue.split("\n");
+        const lines = (chunkValue || "").split("\n");
         for (const line of lines) {
           if (line.startsWith("data: ")) {
             const cleanLine = line.substring(6).trim();
@@ -1562,7 +1562,7 @@ export default function App() {
         done = doneReading;
         const chunkValue = decoder.decode(value);
 
-        const lines = chunkValue.split("\n");
+        const lines = (chunkValue || "").split("\n");
         for (const line of lines) {
           if (line.startsWith("data: ")) {
             const cleanLine = line.substring(6).trim();
@@ -2295,6 +2295,7 @@ export default function App() {
 
                 {/* Branding details */}
                 <div className="text-center space-y-1">
+                  <span className="text-sm font-bold text-active truncate block">{(data.seismicAlertLevel || "").split(" ")[0]}</span>
                   <h2 className="text-md font-bold text-active uppercase tracking-widest glow-text">
                     ZERELION UNDERGROUND COMMAND CENTER
                   </h2>
